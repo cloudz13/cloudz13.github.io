@@ -31,6 +31,89 @@
 <h1>Notes</h1>
 <!-- ENTRIES: newest first; insert new <section class="entry"> right below this line -->
 <section class="entry">
+<h2>dbmonitor v2: revised plan</h2>
+<p class="when">2026-12-20 &middot; plan only, replaces the brainstorm below</p>
+
+<h3>1. Critical checks (only these can go red / page you)</h3>
+<table>
+<tr><th>Check</th><th>Warning</th><th>Critical</th><th>Applies to</th></tr>
+<tr><td>Archive gap (prod generated vs DR applied)</td><td>&ge; 20 logs</td><td>&ge; 40 logs</td><td>PROD &rarr; DR SYNC</td></tr>
+<tr><td>Tablespace</td><td>&gt; 80% or free &lt; 10 GB</td><td>&gt; 90% and free &lt; 5 GB</td><td>PROD, DR SYNC</td></tr>
+<tr><td>Filesystem</td><td>&ge; 80%</td><td>&ge; 90%</td><td>every server</td></tr>
+</table>
+<p>Everything else is warning or info only: CPU, load, memory, swap, I/O, repo age, snapshot %, prod link, backups, ORA- errors.
+<b>UAT is not prod</b>: UAT databases never warn or alert, shown grey for information. A filesystem used only by UAT follows the same rule.</p>
+
+<h3>2. How databases are named and grouped</h3>
+<ul>
+<li>Name = <b>instance (SID)</b>, since SE standby has the same DB name as prod: <code>neosoft @ prod</code>, <code>neosoft @ dr</code>.</li>
+<li>Kind badge, auto-detected from oradr config.ini + role: <b>PROD</b> &middot; <b>DR SYNC</b> (mounted standby) &middot; <b>REPO</b> (<code>[snap:N]</code> LVM snapshot) &middot; <b>UAT</b> (<code>[uat:N]</code>).</li>
+<li>Site = prod server + its DR server(s), always shown as one unit. FRA removed.</li>
+</ul>
+
+<h3>3. Live topology diagram (new, top of each site)</h3>
+<pre>
+ ┌─────────── PROD server ──────────┐            ┌──────────────── DR server ────────────────┐
+ │  neosoft  [PROD]  OPEN           │  rsync     │  neosoft [DR SYNC] MOUNTED                │
+ │  seq 48 213 · 2.1 GB/h           │ ═══▶═══▶══ │  received 48 211 · applied 48 205         │
+ │  CPU 34% · load 3.1/16 · FS 72%  │  gap 8     │      │ snapdb (LVM snapshot)              │
+ └──────────────────────────────────┘            │      ├──▶ neorepo [REPO]  as of 06:15     │
+                                                 │      ├──▶ neorep1 [REPO]  as of 06:15     │
+                                                 │      └··▶ neouat1 [UAT]   grey             │
+                                                 └───────────────────────────────────────────┘</pre>
+<ul>
+<li>Animated SVG: dots flow along the link while logs are arriving; link colour = gap state (green / amber &ge;20 / red &ge;40); dashed + grey if prod is unreachable.</li>
+<li>Gap number sits on the link; each box shows its own CPU / load / worst filesystem.</li>
+<li>Tap a box &rarr; server page; tap the link &rarr; DR page. Refreshes every 30 s.</li>
+</ul>
+
+<h3>4. Archive flow steps (DR page)</h3>
+<pre>PROD generated ─rsync─▶ DR received ─recover─▶ DR applied ─snapdb─▶ REPO
+   48 213                 48 211 (2 waiting)    48 205 (34 min)     18 h old</pre>
+<ul>
+<li>The stuck step turns amber/red, so you see whether rsync or recover is the problem.</li>
+<li>Archive generation: hourly heatmap (24 h &times; 30 days) + daily GB bars + count per hour.</li>
+<li>Gap trend line, 30 days.</li>
+</ul>
+
+<h3>5. Server data collected</h3>
+<ul>
+<li>Every 2 min: CPU user/sys/iowait/idle, load 1/5/15 vs cores, memory, HugePages, swap + swap in/out, disk I/O per device (await, %util), network in/out, top 5 processes, uptime; all filesystems (free GB + %).</li>
+<li>DB: status, sessions, top 3 waits, redo MB/min.</li>
+<li>Every 15 min: tablespace sizes, archives per hour, last RMAN/data pump.</li>
+</ul>
+
+<h3>6. 30-day history</h3>
+<ul>
+<li>Raw 2-min points 2 days; 15-min rollups (avg/max) 30 days; hourly archive and daily tablespace/filesystem size 30 days.</li>
+<li>Growth forecast: "USERS +2.1 GB/day, full in ~19 days", "/u02 full in ~12 days".</li>
+<li>Cost stays about $6-8/month.</li>
+</ul>
+
+<h3>7. Screens</h3>
+<ul>
+<li><b>Home</b>: one status line, then a site card each with the mini topology, gap, worst tablespace, worst filesystem.</li>
+<li><b>Site</b> tabs: Topology &middot; DR (flow, gap, archive heatmap) &middot; Space (tablespaces + filesystems, growth, days-to-full) &middot; Servers (CPU, load, memory, I/O charts) &middot; Databases &middot; Events (30-day alert timeline).</li>
+<li>Dark ops-console look, red only for the 3 critical checks, UAT grey; 6h / 24h / 7d / 30d switch; phone first.</li>
+<li>Telegram: on state change only (critical + warning, never UAT).</li>
+</ul>
+
+<h3>8. Build order</h3>
+<ol>
+<li>Agent v2: SID names, kinds, received seq, CPU/IO/net, archive per hour, gap 20/40, FS critical.</li>
+<li>Lambda: new rules, UAT exclusion, rollups, 30-day TTL.</li>
+<li>Dashboard: topology diagram, DR flow, charts.</li>
+<li>Test on demo data, then deploy agent to servers (with your OK per server).</li>
+</ol>
+
+<h3>Still open (my default if you don't say)</h3>
+<ul>
+<li>PROD DB down / server no data = critical? <i>Default: yes, PROD only.</i></li>
+<li>Agent also on prod servers? <i>Default: yes, needed for prod CPU/load/filesystems and archive heatmap.</i></li>
+<li>Daily 06:00 Telegram summary? <i>Default: no.</i></li>
+</ul>
+</section>
+<section class="entry">
 <h2>dbmonitor v2: design brainstorm (DR, archives, space, server stats)</h2>
 <p class="when">2026-12-20 &middot; plan only, nothing changed yet</p>
 
