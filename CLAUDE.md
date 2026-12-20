@@ -9,3 +9,7 @@
 ## Commit and push
 
 After any change to this repo, commit it on `main` and push to GitHub (`git push origin main`) without asking — the site deploys from `main`.
+
+## Hidden pages
+
+`n-7k3q9x.html` is a hidden notes page: it is `noindex` and deliberately left out of `inde.html`. Do not add it to the index.
