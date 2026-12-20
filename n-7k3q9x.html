@@ -31,6 +31,88 @@
 <h1>Notes</h1>
 <!-- ENTRIES: newest first; insert new <section class="entry"> right below this line -->
 <section class="entry">
+<h2>dbmonitor v2: design brainstorm (DR, archives, space, server stats)</h2>
+<p class="when">2026-12-20 &middot; plan only, nothing changed yet</p>
+
+<h3>1. What I learned from your DR scripts (dr_alert.sh, find_arch_gaps, tbs.sh, repo_time_diff)</h3>
+<ul>
+<li><b>Archive gap</b> = prod <code>max(sequence#) v$archived_log dest_id=1</code> minus DR <code>max(sequence#) v$log_history</code>. Your limit: <code>arch_gap_max=30</code> (agent uses 2/4 today: too tight).</li>
+<li><b>Delay</b> = prod writes <code>system.current_time</code> every 5 min; repo (snapshot) shows how old its copy is. Real DR delay = now minus time of last applied log.</li>
+<li><b>Tablespace (prod)</b> alert if free &lt; 5 GB <i>and/or</i> used &gt; 80% (two rules, not just %).</li>
+<li><b>Filesystems</b> on prod and DR, <code>/dev/mapper</code> mounts, 80%.</li>
+<li><b>Prod reachable</b> from DR (ssh + SQL). Redo generation per day (tbs.sh, 10 days).</li>
+<li>Snapshot LV % is auto-refreshed by monitor_snap.sh, so it is info, not an alarm.</li>
+</ul>
+
+<h3>2. Model the setup as it really is</h3>
+<ul>
+<li><b>Name = instance (SID)</b>, not db_unique_name. On SE the standby has the same name as prod, so today both show "NEOSOFT". Show <code>neosoft @ prod</code> / <code>neosoft @ dr</code>.</li>
+<li>Each DB gets a <b>kind</b>, auto from oradr config.ini + role:
+ <b>PROD</b> (primary) &middot; <b>DR SYNC</b> (mounted standby, same SID as prod) &middot; <b>REPO</b> (<code>[snap:N]</code>, LVM snapshot, read-only reporting) &middot; <b>UAT</b> (<code>[uat:N]</code>).</li>
+<li>A <b>site</b> = prod server + DR server(s) shown together as one pair, not as separate cards.</li>
+<li><b>UAT never critical</b>, never Telegram; shown grey/muted. REPO: warning only (age, snapshot %).</li>
+<li><b>FRA removed</b> everywhere.</li>
+</ul>
+
+<h3>3. Severity (only two things go red)</h3>
+<table>
+<tr><th>Check</th><th>Warn</th><th>Critical</th></tr>
+<tr><td>Archive gap (prod vs DR applied)</td><td>&gt; 10 logs or &gt; 1 h behind</td><td>&gt; 30 logs or &gt; 2 h</td></tr>
+<tr><td>Tablespace (PROD/DR only)</td><td>&gt; 80% or free &lt; 10 GB</td><td>&gt; 90% <i>and</i> free &lt; 5 GB</td></tr>
+<tr><td>Filesystem, CPU, load, memory, swap</td><td>yes</td><td>never (warn only)</td></tr>
+<tr><td>Repo age, snapshot %, prod link, backup age, ORA- errors</td><td>yes</td><td>never</td></tr>
+<tr><td>UAT anything</td><td>info</td><td>never</td></tr>
+</table>
+<p>Open question: should <b>PROD DB down</b> / <b>server no data</b> also be red? (I recommend yes for PROD only.)</p>
+
+<h3>4. Archive flow: show the steps</h3>
+<p>A pipeline strip per site, the hero of the DR view:</p>
+<pre>  PROD generated  ──rsync──▶  DR received  ──recover──▶  DR applied  ──snapdb──▶  REPO
+    seq 48 213                   48 211                    48 205              as of 06:15
+    (now)                       2 waiting                 8 behind · 34 min      18 h old</pre>
+<ul>
+<li><b>Generated</b>: prod v$archived_log. <b>Received</b>: newest file in DR <code>archives_dir</code> (new: shows if rsync or recover is the stuck step). <b>Applied</b>: v$log_history on DR.</li>
+<li>Each arrow turns amber/red at the stuck step, so you see <i>where</i> it broke, not just that it broke.</li>
+<li><b>Archive generation</b>: hourly heatmap (24 h × 30 days) + daily GB bars; spots batch jobs and abnormal bursts. Count + GB per hour.</li>
+<li>Gap trend line for 30 days.</li>
+</ul>
+
+<h3>5. More server data (agent, every 2 min unless noted)</h3>
+<ul>
+<li>CPU % split user/sys/iowait/idle (from /proc/stat delta), load 1/5/15 vs cores, run queue.</li>
+<li>Memory used, cache, HugePages used/total, swap used + swap in/out rate.</li>
+<li>Disk I/O per device (await, %util) from /proc/diskstats; network in/out.</li>
+<li>Top 5 processes by CPU (oracle sessions resolved to SID), uptime, last reboot.</li>
+<li>DB: active sessions, top 3 wait events, redo MB/min (light SQL).</li>
+<li>Every 15 min: tablespace sizes (for growth), archive per hour, last RMAN/datapump status.</li>
+</ul>
+
+<h3>6. Keep 30 days without a big bill</h3>
+<ul>
+<li>Raw 2-min points kept 2 days; <b>15-min rollups (avg/max) kept 30 days</b>; hourly archive and daily tablespace size kept 30 days.</li>
+<li>Rollup done in the Lambda on write (no extra service). Cost stays about $6-8/month.</li>
+<li>Gives: "tablespace USERS grows 2.1 GB/day, full in ~19 days" forecast.</li>
+</ul>
+
+<h3>7. Look and feel</h3>
+<ul>
+<li><b>Home</b>: one status line ("All 4 sites healthy" / "1 critical"), then site cards: PROD ⇄ DR pair, gap number big, mini pipeline, worst tablespace %, sparkline of gap.</li>
+<li><b>Site page</b> tabs: <i>DR</i> (pipeline, gap trend, delay, archive heatmap) · <i>Space</i> (tablespace bars with growth + days-to-full, filesystems per server) · <i>Servers</i> (CPU stacked area, load vs cores line, memory, I/O) · <i>Databases</i> (all instances with kind badges) · <i>Events</i> (30-day timeline of alerts).</li>
+<li>Dark ops-console theme, one accent colour, red used only for the two critical checks; UAT greyed. Time-range switch 6h / 24h / 7d / 30d.</li>
+<li>Phone first (PWA), still works wide on a laptop.</li>
+<li>Telegram: one message per state change, plus a 06:00 daily digest (replaces dr_report_email idea).</li>
+</ul>
+
+<h3>8. Decisions I need from you</h3>
+<ol>
+<li>Gap thresholds: 10 / 30 logs OK? Also time-based (1 h / 2 h)?</li>
+<li>PROD DB down / no data = critical too?</li>
+<li>Agent on prod too (for CPU/load/FS on prod), or read prod only remotely from DR like your scripts?</li>
+<li>Daily Telegram digest: yes/no?</li>
+</ol>
+<p>Then I build in this order: agent v2 + kinds → 30-day storage → new dashboard → alerts.</p>
+</section>
+<section class="entry">
 <h2>Page set up</h2>
 <p class="when">2026-12-20</p>
 <p>Long replies will appear here, newest first. The chat will only show a short summary and say "see notes".</p>
