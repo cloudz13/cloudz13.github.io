@@ -31,6 +31,31 @@
 <h1>Notes</h1>
 <!-- ENTRIES: newest first; insert new <section class="entry"> right below this line -->
 <section class="entry">
+<h2>AWS account anup: security risk analysis</h2>
+<p class="when">2026-12-21 &middot; read-only scan, ap-south-1 (the only region with instances)</p>
+<h3>High</h3>
+<table>
+<tr><th>Risk</th><th>Fix</th></tr>
+<tr><td>RDP 3389 open to 0.0.0.0/0 (SG launch-wizard-2), both instances have public IPs</td><td>Allow 3389 only from your IP / VPN range, or use SSM Session Manager / Fleet Manager</td></tr>
+<tr><td>Root user has an active access key (created Jan 2024, last used Jun 2024)</td><td>Delete the root access key</td></tr>
+<tr><td>IAM user <b>aniket</b>: AdministratorAccess, console password, <b>no MFA</b> (last login Nov 2026)</td><td>Turn on MFA, or reduce rights</td></tr>
+<tr><td>IAM user <b>ec2</b>: AdministratorAccess + active access key, unused since Jun 2024, never rotated</td><td>Deactivate and delete the key (and the user)</td></tr>
+<tr><td>No CloudTrail trail, no GuardDuty</td><td>Create a multi-region trail; enable GuardDuty (low cost)</td></tr>
+</table>
+<h3>Medium</h3>
+<ul>
+<li>No IAM password policy.</li>
+<li>Instance <b>Anup</b> allows IMDSv1 (HttpTokens optional); Anup-New is fine.</li>
+<li>EBS encryption by default off; 2 volumes unencrypted.</li>
+<li>No account-level S3 Block Public Access (both buckets block public access themselves; none public).</li>
+<li>Security Hub, AWS Config and IAM Access Analyzer not enabled.</li>
+</ul>
+<h3>OK</h3>
+<ul>
+<li>Root MFA on. No public snapshots or AMIs. No RDS. No public buckets.</li>
+</ul>
+</section>
+<section class="entry">
 <h2>dbmonitor v2: revised plan</h2>
 <p class="when">2026-12-20 &middot; plan only, replaces the brainstorm below</p>
 
