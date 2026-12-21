@@ -31,6 +31,73 @@
 <h1>Notes</h1>
 <!-- ENTRIES: newest first; insert new <section class="entry"> right below this line -->
 <section class="entry">
+<h2>Interview playbook: presenting my ops toolkit as projects</h2>
+<p class="when">2026-12-21 18:25 &middot; how to tell it, project by project</p>
+
+<p><b>Breathe first.</b> You built all of this yourself and you run it every day. You don't need to sound clever, just explain what you use. If you get stuck, open the diagram and walk through it.</p>
+
+<h3>1. Your 30-second opener</h3>
+<p><i>"I'm a database and cloud infrastructure engineer. Over the last few months I built a personal operations toolkit that runs my client work from one laptop: AWS across several accounts with no access keys, Oracle Linux and Windows fleets, a monitoring product with a phone dashboard, DNS as code, and automated proposals and invoices. It's nine modules, each with its own CLI, all version-controlled in one Git repo. An AI coding agent calls them, and I wrote every guardrail it follows."</i></p>
+
+<h3>2. Split it into 6 projects + 1 umbrella</h3>
+<div class="tbl"><table>
+<tr><th>#</th><th>Project name to say</th><th>Problem</th><th>What I built</th><th>Tech</th></tr>
+<tr><td>0</td><td><b>Ops automation framework</b> (umbrella)</td><td>Many systems, many logins, repeated manual steps</td><td>9 modules in one private repo, each with instructions + CLI + data; install = git clone, update = git pull</td><td>Git/GitHub, Python (uv), PowerShell, Node</td></tr>
+<tr><td>1</td><td><b>Keyless multi-account AWS access</b></td><td>Long-lived access keys are a security risk</td><td>Private CA signs a laptop certificate; IAM Roles Anywhere issues temporary credentials; read-only by default, admin role only on request; accounts in one YAML registry</td><td>IAM Roles Anywhere, CloudFormation, AWS CLI, Python CLI</td></tr>
+<tr><td>2</td><td><b>Oracle Linux fleet automation</b></td><td>Health checks and DBA tasks repeated server by server</td><td>CLI that runs over SSH (keys only, jump hosts, pinned host keys): health, performance findings, sysdba checks, OSWatcher/sysstat setup, Oracle 21c install steps, script bundle deploy</td><td>Python (paramiko), Bash, SQL*Plus</td></tr>
+<tr><td>3</td><td><b>Windows server operations</b></td><td>RDP-only admin, open ports, password handling</td><td>One script: AWS servers only via SSM (no inbound ports), others via WinRM; credentials DPAPI-encrypted; health/security audits, password reset via SSM + Parameter Store, RDP licensing fixes</td><td>PowerShell, AWS SSM, WinRM</td></tr>
+<tr><td>4</td><td><b>dbmonitor: DB/DR monitoring product</b> (flagship)</td><td>Clients found out about DR lag or full disks too late</td><td>Agent on each DB server reports every 2 min through a fixed-IP relay to a serverless backend; phone dashboard (PWA) with per-client logins; Telegram alerts on state change; "no data" alert after 7 min of silence</td><td>Bash agent, Lambda, DynamoDB, CloudFront, Lightsail, SES, EventBridge, SSM secrets: about $6/month</td></tr>
+<tr><td>5</td><td><b>DNS and website as code</b></td><td>Console edits drift and break email/certificates</td><td>DNS records in YAML with plan/apply/check (like Terraform), daily health check with alerts; static company site with automatic deploy on push</td><td>Route 53, Python, GitHub Pages</td></tr>
+<tr><td>6</td><td><b>Business document automation</b></td><td>Proposals and invoices took hours and looked different each time</td><td>Branded HTML templates rendered to A4 PDFs; invoices from a saved client list with auto numbering; email drafts; Telegram bot for alerts to my phone</td><td>HTML/CSS, Node + headless Chromium, Gmail API, Telegram Bot API</td></tr>
+</table></div>
+
+<h3>3. How to tell each project (same 4 steps every time)</h3>
+<ol>
+<li><b>Problem</b> in one sentence.</li>
+<li><b>Design</b>: draw 3–4 boxes with arrows (for dbmonitor: agent &rarr; relay &rarr; Lambda &rarr; DynamoDB &rarr; dashboard/Telegram).</li>
+<li><b>One hard decision</b> and why (see below).</li>
+<li><b>Result</b>: what changed for you or the client. Use your real numbers: servers monitored ___, clients ___, time saved per invoice ___.</li>
+</ol>
+
+<h3>4. Hard decisions to talk about (interviewers love these)</h3>
+<ul>
+<li><b>No access keys anywhere</b>: certificates + temporary credentials, read-only by default. Shows security maturity.</li>
+<li><b>Fixed-IP relay</b>: client firewalls allow only one known IP outbound, so agents post to a small relay instead of changing AWS IPs.</li>
+<li><b>Alerts only on state change</b>: no alert floods; silence detection catches a dead agent.</li>
+<li><b>SSM instead of open RDP/WinRM ports</b> on AWS servers.</li>
+<li><b>Everything as code</b>: DNS in YAML, infrastructure in CloudFormation, tools in Git. Any change is reviewed and can be rolled back.</li>
+<li><b>Serverless for a cheap product</b>: about $6/month total, scales per client.</li>
+<li><b>Passwords never typed by the automation</b>: I enter them once in my own terminal; they are stored encrypted for my Windows user only.</li>
+</ul>
+
+<h3>5. Suggested interview flow (about 20 minutes)</h3>
+<ol>
+<li>Opener (30 s), then the architecture diagram (2 min).</li>
+<li>Deep dive into dbmonitor (6–8 min): it's end to end, from agent to cloud to phone.</li>
+<li>Pick 2 more to match the job: <b>cloud/security role</b> &rarr; projects 1 and 3; <b>DBA role</b> &rarr; project 2 + DR monitoring; <b>DevOps role</b> &rarr; projects 5 and 0.</li>
+<li>Close with what you'd improve (below), then ask them a question.</li>
+</ol>
+
+<h3>6. Likely questions and short answers</h3>
+<ul>
+<li><b>"Why not Terraform / Ansible / Datadog?"</b> &rarr; "For this scale I wanted something small that I fully understand and that costs almost nothing. The ideas are the same: declarative state, plan before apply, idempotent runs. I'm comfortable moving to those tools at company scale."</li>
+<li><b>"How do you keep it secure?"</b> &rarr; Keyless AWS, least privilege, SSH keys only, DPAPI-encrypted secrets, nothing secret in Git, pinned host keys, confirmation before any change on production.</li>
+<li><b>"What broke and how did you fix it?"</b> &rarr; Prepare one real story (e.g. RDP sessions dropping every 60 min and the licensing fix, or an agent going silent behind a client firewall, which led to the relay).</li>
+<li><b>"What's the AI part?"</b> &rarr; "The agent is the interface: I ask in plain English and it runs my CLIs. The reliability comes from the modules, guardrails and code, which I wrote and test myself."</li>
+<li><b>"What would you improve?"</b> &rarr; Automated tests and CI for each module, Terraform for the dbmonitor stack, an on-call escalation path, and multi-user access with audit logs.</li>
+</ul>
+
+<h3>7. Gentle prep plan</h3>
+<ul>
+<li><b>Day 1:</b> say the opener out loud 5 times. Draw the dbmonitor diagram from memory.</li>
+<li><b>Day 2:</b> write your real numbers into section 3. Pick your 3 projects for this job.</li>
+<li><b>Day 3:</b> rehearse one failure story and the "why not Terraform" answer. Stop there and rest.</li>
+<li><b>In the room:</b> it's fine to say "let me draw it". Diagrams calm you down and impress them.</li>
+<li>Don't show client names, IPs or the live dashboard with real data; use demo data.</li>
+</ul>
+<p>You built a real product, a security model and a delivery pipeline on your own. That is exactly what they want to hear about.</p>
+</section>
+<section class="entry">
 <h2>Skill list</h2>
 <p class="when">2026-12-21 &middot; installed skills with a short description</p>
 <h3>Your own skills (repo cloudz13/myskills)</h3>
